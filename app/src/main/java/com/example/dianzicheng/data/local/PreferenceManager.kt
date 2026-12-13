@@ -75,6 +75,27 @@ class PreferenceManager(private val context: Context) {
     /** Zepp Life 云端 UserId */
     private val ZEPP_LIFE_USER_ID = stringPreferencesKey("zepp_life_user_id")
 
+    /** 小米健康云同步开关 */
+    private val MI_HEALTH_SYNC_ENABLED = booleanPreferencesKey("mi_health_sync_enabled")
+
+    /** 小米健康登录用户 ID */
+    private val MI_HEALTH_USER_ID = stringPreferencesKey("mi_health_user_id")
+
+    /** 小米健康登录 cUserId */
+    private val MI_HEALTH_C_USER_ID = stringPreferencesKey("mi_health_c_user_id")
+
+    /** 小米健康登录 serviceToken */
+    private val MI_HEALTH_SERVICE_TOKEN = stringPreferencesKey("mi_health_service_token")
+
+    /** 小米健康登录 ssecurity */
+    private val MI_HEALTH_SSECURITY = stringPreferencesKey("mi_health_ssecurity")
+
+    /** 小米健康登录 passToken */
+    private val MI_HEALTH_PASS_TOKEN = stringPreferencesKey("mi_health_pass_token")
+
+    /** 小米健康登录设备标识 */
+    private val MI_HEALTH_DEVICE_ID = stringPreferencesKey("mi_health_device_id")
+
     /** 上次查看历史记录明细的时间戳（用于右上角未读角标计数） */
     private val LAST_VIEWED_RECORDS_TIME = longPreferencesKey("last_viewed_records_time")
 
@@ -147,6 +168,34 @@ class PreferenceManager(private val context: Context) {
     /** Zepp Life UserId */
     val zeppLifeUserId: Flow<String> = context.dataStore.data
         .map { preferences -> preferences[ZEPP_LIFE_USER_ID] ?: "" }
+
+    /** 小米健康云同步开关，默认关闭 */
+    val miHealthSyncEnabled: Flow<Boolean> = context.dataStore.data
+        .map { preferences -> preferences[MI_HEALTH_SYNC_ENABLED] ?: false }
+
+    /** 小米健康登录用户 ID */
+    val miHealthUserId: Flow<String> = context.dataStore.data
+        .map { preferences -> preferences[MI_HEALTH_USER_ID] ?: "" }
+
+    /** 小米健康登录 cUserId */
+    val miHealthCUserId: Flow<String> = context.dataStore.data
+        .map { preferences -> preferences[MI_HEALTH_C_USER_ID] ?: "" }
+
+    /** 小米健康登录 serviceToken */
+    val miHealthServiceToken: Flow<String> = context.dataStore.data
+        .map { preferences -> preferences[MI_HEALTH_SERVICE_TOKEN] ?: "" }
+
+    /** 小米健康登录 ssecurity */
+    val miHealthSsecurity: Flow<String> = context.dataStore.data
+        .map { preferences -> preferences[MI_HEALTH_SSECURITY] ?: "" }
+
+    /** 小米健康登录 passToken */
+    val miHealthPassToken: Flow<String> = context.dataStore.data
+        .map { preferences -> preferences[MI_HEALTH_PASS_TOKEN] ?: "" }
+
+    /** 小米健康登录设备标识 */
+    val miHealthDeviceId: Flow<String> = context.dataStore.data
+        .map { preferences -> preferences[MI_HEALTH_DEVICE_ID] ?: "" }
 
     /** 上次查看历史记录明细的时间戳（毫秒），默认 0L */
     val lastViewedRecordsTime: Flow<Long> = context.dataStore.data
@@ -243,6 +292,41 @@ class PreferenceManager(private val context: Context) {
             preferences[ZEPP_LIFE_PASSWORD] = pass
             preferences[ZEPP_LIFE_APP_TOKEN] = token
             preferences[ZEPP_LIFE_USER_ID] = userId
+        }
+    }
+
+    suspend fun setMiHealthSyncEnabled(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[MI_HEALTH_SYNC_ENABLED] = enabled
+        }
+    }
+
+    suspend fun saveMiHealthToken(
+        userId: String,
+        cUserId: String,
+        serviceToken: String,
+        ssecurity: String,
+        passToken: String,
+        deviceId: String
+    ) {
+        context.dataStore.edit { preferences ->
+            preferences[MI_HEALTH_USER_ID] = userId
+            preferences[MI_HEALTH_C_USER_ID] = cUserId
+            preferences[MI_HEALTH_SERVICE_TOKEN] = serviceToken
+            preferences[MI_HEALTH_SSECURITY] = ssecurity
+            preferences[MI_HEALTH_PASS_TOKEN] = passToken
+            preferences[MI_HEALTH_DEVICE_ID] = deviceId
+        }
+    }
+
+    suspend fun clearMiHealthToken() {
+        context.dataStore.edit { preferences ->
+            preferences.remove(MI_HEALTH_USER_ID)
+            preferences.remove(MI_HEALTH_C_USER_ID)
+            preferences.remove(MI_HEALTH_SERVICE_TOKEN)
+            preferences.remove(MI_HEALTH_SSECURITY)
+            preferences.remove(MI_HEALTH_PASS_TOKEN)
+            preferences.remove(MI_HEALTH_DEVICE_ID)
         }
     }
 

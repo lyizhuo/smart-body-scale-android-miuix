@@ -33,6 +33,7 @@ import com.example.dianzicheng.ui.theme.电子秤Theme
 import com.example.dianzicheng.data.backup.WebDavManager
 import com.example.dianzicheng.data.health.HealthConnectManager
 import com.example.dianzicheng.data.phicomm.PhicommS7Manager
+import com.example.dianzicheng.data.sync.MiHealthSyncManager
 import com.example.dianzicheng.data.sync.ZeppLifeSyncManager
 
 class MainActivity : ComponentActivity() {
@@ -45,6 +46,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var webDavManager: WebDavManager
     private lateinit var phicommS7Manager: PhicommS7Manager
     private lateinit var zeppLifeSyncManager: ZeppLifeSyncManager
+    private lateinit var miHealthSyncManager: MiHealthSyncManager
 
     private var scaleViewModelRef: ScaleViewModel? = null
 
@@ -123,6 +125,7 @@ class MainActivity : ComponentActivity() {
         webDavManager = WebDavManager(database.scaleDao())
         phicommS7Manager = PhicommS7Manager(applicationContext)
         zeppLifeSyncManager = ZeppLifeSyncManager(preferenceManager)
+        miHealthSyncManager = MiHealthSyncManager(preferenceManager)
 
         checkPermissions()
 
@@ -179,7 +182,8 @@ class MainActivity : ComponentActivity() {
                                 preferenceManager,
                                 healthConnectManager,
                                 phicommS7Manager,
-                                zeppLifeSyncManager
+                                zeppLifeSyncManager,
+                                miHealthSyncManager
                             ) as T
                         }
                     }
@@ -203,7 +207,8 @@ class MainActivity : ComponentActivity() {
                                 webDavManager,
                                 healthConnectManager,
                                 scaleRepository,
-                                zeppLifeSyncManager
+                                zeppLifeSyncManager,
+                                miHealthSyncManager
                             ) as T
                         }
                     }

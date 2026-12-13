@@ -3,6 +3,7 @@ package com.example.dianzicheng.ui
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -86,6 +88,7 @@ import com.example.dianzicheng.ui.theme.hyperPalette
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import android.graphics.BitmapFactory
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
@@ -130,6 +133,13 @@ fun ProfileScreen(
     val zeppLifePassword by viewModel.zeppLifePassword.collectAsState()
     val zeppLifeAppToken by viewModel.zeppLifeAppToken.collectAsState()
     val zeppLifeUserId by viewModel.zeppLifeUserId.collectAsState()
+
+    val miHealthSyncEnabled by viewModel.miHealthSyncEnabled.collectAsState()
+    val miHealthUserId by viewModel.miHealthUserId.collectAsState()
+    val miHealthServiceToken by viewModel.miHealthServiceToken.collectAsState()
+    val miHealthQrImage by viewModel.miHealthQrImage.collectAsState()
+    val miHealthQrBusy by viewModel.miHealthQrBusy.collectAsState()
+    val miHealthQrStatus by viewModel.miHealthQrStatus.collectAsState()
 
     val coroutineScope = rememberCoroutineScope()
     var pendingBatchSyncAfterPermission by remember { mutableStateOf(false) }
@@ -214,6 +224,19 @@ fun ProfileScreen(
             viewModel.testZeppLifeConnection(acc, pass, token, uid, onResult)
         },
         onSyncLatestToZeppLife = { viewModel.syncLatestToZeppLife() },
+        miHealthSyncEnabled = miHealthSyncEnabled,
+        onToggleMiHealthSync = { viewModel.toggleMiHealthSync(it) },
+        miHealthUserId = miHealthUserId,
+        miHealthLoggedIn = miHealthServiceToken.isNotBlank(),
+        miHealthQrImage = miHealthQrImage,
+        miHealthQrBusy = miHealthQrBusy,
+        miHealthQrStatus = miHealthQrStatus,
+        onStartMiHealthQrLogin = { viewModel.startMiHealthQrLogin() },
+        onCancelMiHealthQrLogin = { viewModel.cancelMiHealthQrLogin() },
+        onLogoutMiHealth = { viewModel.logoutMiHealth() },
+        onTestMiHealthConnection = { onResult -> viewModel.testMiHealthConnection(onResult) },
+        onSyncLatestToMiHealth = { viewModel.syncLatestToMiHealth() },
+        onBatchSyncToMiHealth = { viewModel.batchSyncToMiHealth() },
         webdavUrl = webdavUrl,
         webdavUsername = webdavUsername,
         webdavPassword = webdavPassword,
@@ -270,6 +293,19 @@ fun ProfileContent(
     onSaveZeppLifeConfig: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     onTestZeppLifeConnection: (String, String, String, String, (Boolean, String) -> Unit) -> Unit = { _, _, _, _, _ -> },
     onSyncLatestToZeppLife: () -> Unit = {},
+    miHealthSyncEnabled: Boolean = false,
+    onToggleMiHealthSync: (Boolean) -> Unit = {},
+    miHealthUserId: String = "",
+    miHealthLoggedIn: Boolean = false,
+    miHealthQrImage: ByteArray? = null,
+    miHealthQrBusy: Boolean = false,
+    miHealthQrStatus: String? = null,
+    onStartMiHealthQrLogin: () -> Unit = {},
+    onCancelMiHealthQrLogin: () -> Unit = {},
+    onLogoutMiHealth: () -> Unit = {},
+    onTestMiHealthConnection: ((Boolean, String) -> Unit) -> Unit = {},
+    onSyncLatestToMiHealth: () -> Unit = {},
+    onBatchSyncToMiHealth: () -> Unit = {},
     webdavUrl: String = "",
     webdavUsername: String = "",
     webdavPassword: String = "",
@@ -294,6 +330,7 @@ fun ProfileContent(
     var showScaleModelDialog by remember { mutableStateOf(false) }
     var showRecalcConfirm by remember { mutableStateOf(false) }
     var showZeppDialog by remember { mutableStateOf(false) }
+    var showMiHealthDialog by remember { mutableStateOf(false) }
     var showHealthConnectDialog by remember { mutableStateOf(false) }
     var memberToDelete by remember { mutableStateOf<FamilyMember?>(null) }
     var memberToEdit by remember { mutableStateOf<FamilyMember?>(null) }
@@ -372,6 +409,18 @@ fun ProfileContent(
                             else -> "未配置"
                         },
                         onClick = { showZeppDialog = true }
+                    )
+                    SettingDivider()
+                    SettingRow(
+                        icon = Icons.Rounded.Favorite,
+                        accent = palette.accentOrange,
+                        title = "小米健康云同步",
+                        summary = when {
+                            miHealthSyncEnabled && miHealthLoggedIn -> "已登录并开启自动同步"
+                            miHealthLoggedIn -> "已登录（未开启）"
+                            else -> "未登录"
+                        },
+                        onClick = { showMiHealthDialog = true }
                     )
                 }
             }
@@ -630,6 +679,27 @@ fun ProfileContent(
             currentModel = selectedScaleModel,
             onModelSelected = onSelectScaleModel,
             onDismiss = { showScaleModelDialog = false }
+        )
+    }
+
+    if (showMiHealthDialog) {
+        MiHealthConfigDialog(
+            syncEnabled = miHealthSyncEnabled,
+            onToggleSync = onToggleMiHealthSync,
+            loggedIn = miHealthLoggedIn,
+            userId = miHealthUserId,
+            qrImage = miHealthQrImage,
+            qrBusy = miHealthQrBusy,
+            qrStatus = miHealthQrStatus,
+            onStartQrLogin = onStartMiHealthQrLogin,
+            onCancelQrLogin = onCancelMiHealthQrLogin,
+            onLogout = onLogoutMiHealth,
+            onTest = onTestMiHealthConnection,
+            onSyncLatest = onSyncLatestToMiHealth,
+            onBatchSync = onBatchSyncToMiHealth,
+            syncProgress = syncProgress,
+            isOperating = isOperating,
+            onDismiss = { showMiHealthDialog = false }
         )
     }
 
@@ -1307,6 +1377,202 @@ fun ZeppLifeConfigDialog(
                 colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
             ) {
                 Text("取消", fontSize = 15.sp)
+            }
+        }
+    }
+}
+
+/** 小米健康配置：扫码登录、自动同步开关、连接测试与手动同步。 */
+@Composable
+fun MiHealthConfigDialog(
+    syncEnabled: Boolean = false,
+    onToggleSync: (Boolean) -> Unit = {},
+    loggedIn: Boolean = false,
+    userId: String = "",
+    qrImage: ByteArray? = null,
+    qrBusy: Boolean = false,
+    qrStatus: String? = null,
+    onStartQrLogin: () -> Unit = {},
+    onCancelQrLogin: () -> Unit = {},
+    onLogout: () -> Unit = {},
+    onTest: ((Boolean, String) -> Unit) -> Unit = {},
+    onSyncLatest: () -> Unit = {},
+    onBatchSync: () -> Unit = {},
+    syncProgress: String? = null,
+    isOperating: Boolean = false,
+    onDismiss: () -> Unit = {}
+) {
+    var testResult by remember { mutableStateOf<String?>(null) }
+    val palette = hyperPalette
+    val qrBitmap = remember(qrImage) {
+        qrImage?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+    }
+
+    OverlayDialog(
+        show = true,
+        title = "小米健康云同步",
+        summary = "使用小米健康 App 扫码登录后，称重数据会通过小米健康私有云接口同步过去，包含体重与体成分。",
+        onDismissRequest = onDismiss,
+        surface = {
+            Modifier
+                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
+                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
+        }
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.trackBackground)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "自动同步至小米健康",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onSurfaceContainer
+                    )
+                    Text(
+                        text = if (loggedIn) "已登录${userId.ifBlank { "" }}" else "请先扫码登录",
+                        fontSize = 11.5.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+                    )
+                }
+                Switch(checked = syncEnabled, onCheckedChange = onToggleSync)
+            }
+
+            Spacer(Modifier.height(12.dp))
+            if (qrBitmap != null) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        bitmap = qrBitmap.asImageBitmap(),
+                        contentDescription = "小米健康登录二维码",
+                        modifier = Modifier.size(220.dp).clip(RoundedCornerShape(16.dp)).background(Color.White)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = qrStatus ?: "请使用小米健康 App 扫描二维码登录",
+                    fontSize = 12.5.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = onCancelQrLogin,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
+                ) {
+                    Text("取消扫码登录", fontSize = 14.sp)
+                }
+            } else {
+                Button(
+                    onClick = onStartQrLogin,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !qrBusy,
+                    colors = ButtonDefaults.buttonColorsPrimary()
+                ) {
+                    if (qrBusy) {
+                        LoadingRing(color = Color.White, size = 16.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("正在获取二维码…", fontSize = 14.sp)
+                    } else {
+                        Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (loggedIn) "重新扫码登录" else "扫码登录小米健康", fontSize = 14.sp)
+                    }
+                }
+                qrStatus?.let { status ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = status,
+                        fontSize = 12.sp,
+                        color = if (status.contains("失败")) palette.accentRed else MiuixTheme.colorScheme.onSurfaceContainerVariant
+                    )
+                }
+            }
+
+            if (loggedIn) {
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = onLogout,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
+                ) {
+                    Text("退出登录并清除凭证", fontSize = 14.sp)
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = onSyncLatest,
+                    modifier = Modifier.weight(1f),
+                    enabled = !isOperating,
+                    colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
+                ) {
+                    Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("同步最新记录", fontSize = 14.sp)
+                }
+                Button(
+                    onClick = {
+                        testResult = "正在测试小米健康连接…"
+                        onTest { success, msg ->
+                            testResult = if (success) "✅ $msg" else "❌ $msg"
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    enabled = !isOperating,
+                    colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
+                ) {
+                    if (isOperating) LoadingRing(color = MiuixTheme.colorScheme.primary, size = 16.dp)
+                    else Text("测试连接", fontSize = 14.sp)
+                }
+            }
+            testResult?.let { result ->
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = result,
+                    fontSize = 12.sp,
+                    color = if (result.startsWith("❌")) palette.accentRed else MiuixTheme.colorScheme.primary
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Button(
+                onClick = onBatchSync,
+                modifier = Modifier.fillMaxWidth(),
+                enabled = syncProgress == null && !isOperating,
+                colors = ButtonDefaults.buttonColorsPrimary()
+            ) {
+                if (syncProgress != null) {
+                    LoadingRing(color = Color.White, size = 16.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(syncProgress, fontSize = 14.sp)
+                } else {
+                    Icon(Icons.Rounded.CloudSync, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("批量同步全部历史记录", fontSize = 14.sp)
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
+            ) {
+                Text("完成", fontSize = 16.sp)
             }
         }
     }

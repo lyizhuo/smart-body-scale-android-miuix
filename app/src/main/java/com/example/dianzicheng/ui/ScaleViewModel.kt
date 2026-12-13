@@ -21,6 +21,7 @@ import kotlin.math.abs
 
 import com.example.dianzicheng.data.health.HealthConnectManager
 import com.example.dianzicheng.data.local.PreferenceManager
+import com.example.dianzicheng.data.sync.MiHealthSyncManager
 import com.example.dianzicheng.data.sync.ZeppLifeSyncManager
 import com.example.dianzicheng.data.phicomm.PhicommS7Manager
 import kotlinx.coroutines.flow.combine
@@ -43,7 +44,8 @@ class ScaleViewModel(
     private val preferenceManager: PreferenceManager? = null,
     private val healthConnectManager: HealthConnectManager? = null,
     private val phicommS7Manager: PhicommS7Manager? = null,
-    private val zeppLifeSyncManager: ZeppLifeSyncManager? = null
+    private val zeppLifeSyncManager: ZeppLifeSyncManager? = null,
+    private val miHealthSyncManager: MiHealthSyncManager? = null
 ) : ViewModel() {
 
     /** 对外暴露的 UI 状态，使用 StateFlow 保证只读性 */
@@ -898,6 +900,20 @@ class ScaleViewModel(
                     }
                 } catch (e: Exception) {
                     AppLogger.e(TAG, "Zepp Life 云端同步异常: ${e.message}")
+                }
+            }
+
+            // 3. 小米健康 (Mi Fitness 中国区) 私有云接口同步
+            val miHealth = miHealthSyncManager
+            if (miHealth != null) {
+                try {
+                    val miHealthEnabled = prefs.miHealthSyncEnabled.first()
+                    if (miHealthEnabled) {
+                        AppLogger.i(TAG, "称重完成，触发小米健康云端同步...")
+                        miHealth.uploadMeasurement(measurement)
+                    }
+                } catch (e: Exception) {
+                    AppLogger.e(TAG, "小米健康云端同步异常: ${e.message}")
                 }
             }
         }

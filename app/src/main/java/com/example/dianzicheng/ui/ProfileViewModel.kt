@@ -8,6 +8,7 @@ import com.example.dianzicheng.data.local.AppLogger
 import com.example.dianzicheng.data.local.PreferenceManager
 import com.example.dianzicheng.data.repository.ProfileRepository
 import com.example.dianzicheng.data.repository.ScaleRepository
+import com.example.dianzicheng.data.sync.MiHealthSyncManager
 import com.example.dianzicheng.data.sync.ZeppLifeSyncManager
 import com.example.dianzicheng.domain.BodyAlgorithm
 import com.example.dianzicheng.domain.BodyAlgorithmType
@@ -22,6 +23,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import java.util.UUID
 
 /**
@@ -39,7 +42,8 @@ class ProfileViewModel(
     private val webDavManager: WebDavManager? = null,
     private val healthConnectManager: HealthConnectManager? = null,
     private val scaleRepository: ScaleRepository? = null,
-    private val zeppLifeSyncManager: ZeppLifeSyncManager? = null
+    private val zeppLifeSyncManager: ZeppLifeSyncManager? = null,
+    private val miHealthSyncManager: MiHealthSyncManager? = null
 ) : ViewModel() {
 
     // ── 家庭成员 ──────────────────────────────────────────────────────────────
@@ -120,6 +124,31 @@ class ProfileViewModel(
     /** Zepp Life UserId */
     val zeppLifeUserId: StateFlow<String> = preferenceManager.zeppLifeUserId
         .stateIn(viewModelScope, SharingStarted.Lazily, "")
+
+    // ── 小米健康云同步设置 ───────────────────────────────────────────────────
+
+    val miHealthSyncEnabled: StateFlow<Boolean> = preferenceManager.miHealthSyncEnabled
+        .stateIn(viewModelScope, SharingStarted.Lazily, false)
+
+    val miHealthUserId: StateFlow<String> = preferenceManager.miHealthUserId
+        .stateIn(viewModelScope, SharingStarted.Lazily, "")
+
+    val miHealthServiceToken: StateFlow<String> = preferenceManager.miHealthServiceToken
+        .stateIn(viewModelScope, SharingStarted.Lazily, "")
+
+    val miHealthSsecurity: StateFlow<String> = preferenceManager.miHealthSsecurity
+        .stateIn(viewModelScope, SharingStarted.Lazily, "")
+
+    private val _miHealthQrImage = MutableStateFlow<ByteArray?>(null)
+    val miHealthQrImage: StateFlow<ByteArray?> = _miHealthQrImage.asStateFlow()
+
+    private val _miHealthQrBusy = MutableStateFlow(false)
+    val miHealthQrBusy: StateFlow<Boolean> = _miHealthQrBusy.asStateFlow()
+
+    private val _miHealthQrStatus = MutableStateFlow<String?>(null)
+    val miHealthQrStatus: StateFlow<String?> = _miHealthQrStatus.asStateFlow()
+
+    private var miHealthQrJob: Job? = null
 
     // ── WebDAV 配置 ───────────────────────────────────────────────────────────
 
@@ -435,6 +464,143 @@ class ProfileViewModel(
                 _statusMessage.value = "最新测量数据已成功同步至 Zepp Life 云端！"
             } else {
                 _statusMessage.value = "同步失败: ${result.exceptionOrNull()?.localizedMessage}"
+            }
+        }
+    }
+
+    // ── 小米健康 (Mi Fitness 中国区) 云端同步控制 ─────────────────────────────
+
+    fun toggleMiHealthSync(enabled: Boolean) {
+        viewModelScope.launch {
+            preferenceManager.setMiHealthSyncEnabled(enabled)
+            AppLogger.i("ProfileVM", "已${if (enabled) "开启" else "关闭"} 小米健康云端同步")
+        }
+    }
+
+    fun startMiHealthQrLogin() {
+        val manager = miHealthSyncManager ?: run {
+            _miHealthQrStatus.value = "小米健康同步管理器未就绪"
+            return
+        }
+        miHealthQrJob?.cancel()
+        _miHealthQrBusy.value = true
+        _miHealthQrStatus.value = "正在获取二维码…"
+        _miHealthQrImage.value = null
+        miHealthQrJob = viewModelScope.launch {
+            try {
+                val (session, imageBytes) = manager.createQrSession()
+                _miHealthQrImage.value = imageBytes
+                _miHealthQrStatus.value = "请使用小米健康 App 扫描二维码登录（约 ${session.timeoutSeconds} 秒内有效）"
+                val result = manager.pollQrLogin(session)
+                result.fold(
+                    onSuccess = { token ->
+                        _miHealthQrBusy.value = false
+                        _miHealthQrImage.value = null
+                        _miHealthQrStatus.value = "扫码登录成功，userId=${token.userId}"
+                        _statusMessage.value = "小米健康登录成功"
+                    },
+                    onFailure = { error ->
+                        _miHealthQrBusy.value = false
+                        _miHealthQrImage.value = null
+                        _miHealthQrStatus.value = "扫码登录失败：${error.localizedMessage}"
+                    }
+                )
+            } catch (e: CancellationException) {
+                _miHealthQrBusy.value = false
+                _miHealthQrImage.value = null
+                _miHealthQrStatus.value = "已取消扫码登录"
+            } catch (e: Exception) {
+                _miHealthQrBusy.value = false
+                _miHealthQrImage.value = null
+                _miHealthQrStatus.value = "获取二维码失败：${e.localizedMessage}"
+            }
+        }
+    }
+
+    fun cancelMiHealthQrLogin() {
+        miHealthQrJob?.cancel()
+        miHealthQrJob = null
+        _miHealthQrBusy.value = false
+        _miHealthQrImage.value = null
+        _miHealthQrStatus.value = "已取消扫码登录"
+    }
+
+    fun logoutMiHealth() {
+        val manager = miHealthSyncManager ?: return
+        cancelMiHealthQrLogin()
+        viewModelScope.launch {
+            manager.clearToken()
+            preferenceManager.setMiHealthSyncEnabled(false)
+            _miHealthQrStatus.value = "已退出小米健康登录"
+            _statusMessage.value = "已清除小米健康登录信息"
+        }
+    }
+
+    fun testMiHealthConnection(onResult: (Boolean, String) -> Unit) {
+        val manager = miHealthSyncManager ?: run {
+            onResult(false, "同步管理器未就绪")
+            return
+        }
+        viewModelScope.launch {
+            _isOperating.value = true
+            val result = manager.verifyConnection()
+            _isOperating.value = false
+            result.fold(
+                onSuccess = { message -> onResult(true, message) },
+                onFailure = { error -> onResult(false, error.localizedMessage ?: "连接失败") }
+            )
+        }
+    }
+
+    fun syncLatestToMiHealth() {
+        val manager = miHealthSyncManager ?: return
+        viewModelScope.launch {
+            val latest = scaleRepository?.getLatestMeasurement()
+            if (latest == null) {
+                _statusMessage.value = "暂无测量记录可上传"
+                return@launch
+            }
+            _isOperating.value = true
+            val result = manager.uploadMeasurement(latest)
+            _isOperating.value = false
+            _statusMessage.value = if (result.isSuccess) {
+                "最新测量数据已同步至小米健康"
+            } else {
+                "同步失败: ${result.exceptionOrNull()?.localizedMessage}"
+            }
+        }
+    }
+
+    fun batchSyncToMiHealth() {
+        val manager = miHealthSyncManager ?: return
+        val repo = scaleRepository ?: run {
+            _statusMessage.value = "无法访问数据库"
+            return
+        }
+        viewModelScope.launch {
+            _isOperating.value = true
+            _syncProgress.value = "正在读取历史记录..."
+            try {
+                val measurements = repo.getAllMeasurements()
+                if (measurements.isEmpty()) {
+                    _syncProgress.value = null
+                    _isOperating.value = false
+                    _statusMessage.value = "暂无历史测量数据可同步"
+                    return@launch
+                }
+                _syncProgress.value = "正在同步 ${measurements.size} 条记录到小米健康..."
+                val (success, failed) = manager.uploadMeasurements(measurements)
+                _syncProgress.value = null
+                _isOperating.value = false
+                _statusMessage.value = if (failed > 0) {
+                    "小米健康同步完成：成功 $success 条，失败 $failed 条"
+                } else {
+                    "✅ 成功同步 $success 条记录到小米健康"
+                }
+            } catch (e: Exception) {
+                _syncProgress.value = null
+                _isOperating.value = false
+                _statusMessage.value = "同步失败：${e.localizedMessage}"
             }
         }
     }
