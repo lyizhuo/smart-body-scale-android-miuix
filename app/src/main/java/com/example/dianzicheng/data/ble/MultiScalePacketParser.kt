@@ -112,6 +112,8 @@ object MultiScalePacketParser {
         // 优先分支 0：AFU-B1 的 AF 45 实时体重帧（帧头 + 长度 + 帧类型 0x51 + 校验，不与任何现有协议冲突）。
         // 必须放在 parseAfu 之前：AFUPacketParser 会在整帧中搜索 0xAC，AF45 帧尾部偶发 0xAC 时可能被误判。
         parseAfuB1Af45(data)?.let { return it }
+        // AFU-B1 体成分结果帧（0x52，体重锁定约 5 秒后由秤主动上报，携带真实阻抗）
+        parseAfuB1Af45Impedance(data)?.let { return it }
         // 其余通过校验的 AF45 帧（0x54 历史记录帧等）不产生本次测量值，也不交给其它协议误判
         if (isValidAf45Frame(data)) return null
 
@@ -551,6 +553,9 @@ object MultiScalePacketParser {
     /** AF45 帧类型（byte 18）：秤内存储的上一次测量结果（含 RTC 时间戳），周期性重复广播。 */
     private const val AF45_TYPE_RECORD = 0x54
 
+    /** AF45 帧类型（byte 18）：体成分（阻抗）结果帧，体重稳定约 5 秒后上报一次。 */
+    private const val AF45_TYPE_IMPEDANCE = 0x52
+
     /**
      * AF45 帧基础校验：长度 20、帧头 AF 45、byte 19 低 5 位 == sum(bytes[2..18]) 低 5 位。
      * 校验算法由 2026-11-10 日志中 12 种不同帧全部验证（byte 19 高 3 位实测恒为 0，不参与比较）。
@@ -639,6 +644,48 @@ object MultiScalePacketParser {
             weightKg = effectiveKg,
             isStable = locked && effectiveKg >= 3.0,
             impedanceOhm = null,
+            protocolName = PROTOCOL_AFU_B1_AF45
+        )
+    }
+
+    /**
+     * 解析 AFU-BH-TZ-B1 的 AF 45 `0x52` 帧 —— **体成分（阻抗）结果帧**。
+     *
+     * 实测（2026-12-13，Xiaomi 25113PN0EC / 固件 2.1.2）：
+     * 体重稳定锁定约 **5 秒** 后，秤在通知特征 AF000003 上补发一帧 0x52（仅一帧），
+     * 随后体重帧停止发送，直到下一次上秤。
+     *
+     * 真实样本（60.65 kg 锁定后 5.0 s）：
+     * ```
+     * AF 45 01 00 20 02 00 00 00 00 00 00 00 00 00 00 00 00 52 15
+     * AF 45 01 00 1D 02 00 00 00 00 00 00 00 00 00 00 00 00 52 12
+     * ```
+     * 两次测量间隔 42 秒，阻抗分别为 `0x0220 = 544 Ω`、`0x021D = 541 Ω`，
+     * 与 0x54 记录帧里的阻抗（61.5 kg / 563 Ω，见 [parseAfuB1Af45Record]）同一量级、
+     * 重复性 ±3 Ω，符合足底 BIA 特征。
+     *
+     * 字段布局（已确认部分）：
+     * - `[2..3]` 小端 16 位：用户/会话标识（实测恒为 `00 01`，暂不使用）
+     * - `[4..5]` 小端 16 位：**阻抗（Ω）**
+     * - `[6..17]` 保留（实测全 0）
+     * - `[18]` 帧类型 `0x52`
+     * - `[19]` 校验 = `sum(bytes[2..18]) & 0x1F`（与 0x51 相同，已用两帧验证）
+     *
+     * @return 阻抗帧返回 `weightKg = 0.0 / isStable = true / impedanceOhm = 阻抗` 的测量数据，
+     *         交给 [BleScaleClient] 与已锁定的体重合并；非 0x52 或阻抗越界返回 null。
+     */
+    fun parseAfuB1Af45Impedance(data: ByteArray): ParsedScaleData? {
+        if (!isValidAf45Frame(data)) return null
+        if ((data[18].toInt() and 0xFF) != AF45_TYPE_IMPEDANCE) return null
+
+        val impedance = (data[4].toInt() and 0xFF) or ((data[5].toInt() and 0xFF) shl 8)
+        // 足底 BIA 人体阻抗合理范围；空载/异常时秤可能给 0 或超范围值，一律丢弃
+        if (impedance < 100 || impedance > 1500) return null
+
+        return ParsedScaleData(
+            weightKg = 0.0,
+            isStable = true,
+            impedanceOhm = impedance.toDouble(),
             protocolName = PROTOCOL_AFU_B1_AF45
         )
     }
