@@ -295,10 +295,13 @@ class MiHealthSyncManager(
             }
         }
 
-    suspend fun uploadMeasurement(measurement: BodyMeasurement): Result<String> =
+    suspend fun uploadMeasurement(
+        measurement: BodyMeasurement,
+        requireEnabled: Boolean = false
+    ): Result<String> =
         withContext(Dispatchers.IO) {
             try {
-                if (!preferenceManager.miHealthSyncEnabled.first()) {
+                if (requireEnabled && !preferenceManager.miHealthSyncEnabled.first()) {
                     return@withContext Result.failure(IllegalStateException("小米健康同步未开启"))
                 }
                 val token = ensureAuthenticatedToken()
@@ -319,10 +322,16 @@ class MiHealthSyncManager(
             }
         }
 
-    suspend fun uploadMeasurements(measurements: List<BodyMeasurement>): Pair<Int, Int> =
+    suspend fun uploadMeasurements(
+        measurements: List<BodyMeasurement>,
+        requireEnabled: Boolean = false
+    ): Pair<Int, Int> =
         withContext(Dispatchers.IO) {
             if (measurements.isEmpty()) return@withContext Pair(0, 0)
             try {
+                if (requireEnabled && !preferenceManager.miHealthSyncEnabled.first()) {
+                    return@withContext Pair(0, measurements.size)
+                }
                 val token = ensureAuthenticatedToken()
                 var success = 0
                 var failed = 0
