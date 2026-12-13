@@ -910,7 +910,7 @@ class ScaleViewModel(
                     val miHealthEnabled = prefs.miHealthSyncEnabled.first()
                     if (miHealthEnabled) {
                         AppLogger.i(TAG, "称重完成，触发小米健康云端同步...")
-                        miHealth.uploadMeasurement(measurement)
+                        miHealth.uploadMeasurement(measurement, requireEnabled = true)
                     }
                 } catch (e: Exception) {
                     AppLogger.e(TAG, "小米健康云端同步异常: ${e.message}")
